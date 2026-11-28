@@ -13,11 +13,19 @@ public final class AutoCull {
 
     private AutoCull() {}
 
-    static final long PROBE_NS = 1_500_000_000L;
-    static final int MOVE_SECTIONS = 2;
-    /** Дерево рисует не больше чем граф × 1,3 + 64 секции — разница в отрисовке мала. */
-    static final double DRAW_RATIO = 1.3;
-    static final int DRAW_SLACK = 64;
+    /**
+     * 0.95: проба стоит кадр с полным графом (~5 мс на базе) — раз в 1,5 с это скачки FPS 800↔200. Теперь промежуток
+     * растёт, пока выбор не меняется: 2 → 4 → 8 → 16 с; сменился — снова 2 с. И при сдвиге на 4+ секции.
+     */
+    static final long PROBE_NS = 2_000_000_000L, PROBE_MAX_NS = 16_000_000_000L;
+    static final int MOVE_SECTIONS = 4;
+    /**
+     * 0.95: граф — только если дерево рисует втрое больше и на 400+ секций больше: лишние секции видеокарта рисует почти
+     * даром, а граф каждый кадр — 3…6 мс процессора (на слабом ПК — десятки мс).
+     */
+    static final double DRAW_RATIO = 3.0;
+    static final int DRAW_SLACK = 400;
+    private static long probeEvery = PROBE_NS;
 
     public static volatile boolean enabled = true;
 
@@ -34,7 +42,7 @@ public final class AutoCull {
     /** Перед обходом: брать ли дерево. Камера — секция. */
     public static boolean wantTree(int cx, int cy, int cz, long now) {
         if (!enabled) { probe = 0; return false; }
-        if (probe == 0 && (now - probeAt >= PROBE_NS
+        if (probe == 0 && (now - probeAt >= probeEvery
                 || Math.abs(cx - px) >= MOVE_SECTIONS || Math.abs(cy - py) >= MOVE_SECTIONS || Math.abs(cz - pz) >= MOVE_SECTIONS)) {
             probe = 1;
             probeAt = now;
@@ -50,7 +58,9 @@ public final class AutoCull {
         if (probe == 1 && !tree) { graphDrawn = drawn; graphNs = ns; probe = 2; return; }
         if (probe == 2 && tree) {
             treeDrawn = drawn; treeNs = ns; probe = 0;
+            boolean was = useTree;
             useTree = decide(graphDrawn, graphNs, treeDrawn, treeNs);
+            probeEvery = useTree == was ? Math.min(PROBE_MAX_NS, probeEvery * 2) : PROBE_NS;
             last = (useTree ? "дерево" : "граф") + " (граф " + graphDrawn + " секц. " + graphNs / 1000 + " мкс, дерево "
                     + treeDrawn + " секц. " + treeNs / 1000 + " мкс)";
             return;
@@ -59,10 +69,10 @@ public final class AutoCull {
     }
 
     static boolean decide(int gDrawn, long gNs, int tDrawn, long tNs) {
-        return tDrawn <= gDrawn * DRAW_RATIO + DRAW_SLACK && tNs < gNs * 0.8;
+        return tDrawn <= Math.max(gDrawn * DRAW_RATIO, gDrawn + DRAW_SLACK) && tNs < gNs * 0.8;
     }
 
     /** Тесты. */
-    static void reset() { useTree = false; probe = 0; probeAt = 0; px = py = pz = 0; last = ""; }
+    static void reset() { probeEvery = PROBE_NS; useTree = false; probe = 0; probeAt = 0; px = py = pz = 0; last = ""; }
     static boolean usingTree() { return useTree; }
 }
