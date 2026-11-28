@@ -154,6 +154,7 @@ final class Mover {
         }
         PoseStack ps = f.pose();
         ps.pushPose();
+        try {
         ps.translate((float) (p[0] - cam.x), (float) (p[1] - cam.y), (float) (p[2] - cam.z));
         wp.begin(ps, null, Holo.Theme.SPACE);
         int[] cols = {0xFF5A5A, 0x6BFF7A, 0x5A9CFF};
@@ -167,7 +168,9 @@ final class Mover {
             }
         }
         wp.cube(0, 0, 0, 0.09f, Paint.argb(1f, 0xFFC46B));
-        ps.popPose();
+        } finally {
+            ps.popPose();
+        }
     }
 
     /** Параметр ближайшей к лучу точки на оси a через точку p. */

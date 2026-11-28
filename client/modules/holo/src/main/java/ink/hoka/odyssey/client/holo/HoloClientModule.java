@@ -381,9 +381,12 @@ public final class HoloClientModule implements ClientModule {
             ps.mulPose(new Quaternionf().rotationYXZ((float) (Math.PI - Math.toRadians(pl.o().yaw)), (float) -Math.toRadians(pl.o().pitch), 0));
             ps.scale((float) pl.k(), (float) -pl.k(), (float) pl.k());
             ps.translate(-pl.panel().w() / 2, -pl.panel().h() / 2, 0);
-            wp.begin(ps, l, theme(pl.holo()));
-            Paint.draw(pl.holo(), pl.panel(), theme(pl.holo()), st, wp);
-            ps.popPose();
+            try {
+                wp.begin(ps, l, theme(pl.holo()));
+                Paint.draw(pl.holo(), pl.panel(), theme(pl.holo()), st, wp);
+            } finally {
+                ps.popPose();                                                    // и при ошибке — иначе «Pose stack not empty» роняет игру
+            }
         }
         mover.render(f, wp, cam, eye, look);
         wp.end();
@@ -398,7 +401,10 @@ public final class HoloClientModule implements ClientModule {
     final class WorldPainter implements Paint.Painter {
         final ClientContext.WorldFrame f;
         final Minecraft mc;
-        final VertexConsumer bg, glow;
+        // буфер — в момент рисования: в обычной игре (без ImmediatelyFast) запрос другого вида закрывает прежний буфер,
+        // и запомненный заранее — «Not building!» (у игрока падала игра: модуль бросал, не сняв сдвиг матрицы)
+        VertexConsumer bg() { return f.buffers().getBuffer(BG); }
+        VertexConsumer glowBuf() { return f.buffers().getBuffer(GLOW); }
         final List<float[]> scans = new ArrayList<>();
         final List<Runnable> late = new ArrayList<>();
         Matrix4f m;
@@ -408,8 +414,6 @@ public final class HoloClientModule implements ClientModule {
         WorldPainter(ClientContext.WorldFrame f, Minecraft mc) {
             this.f = f;
             this.mc = mc;
-            this.bg = f.buffers().getBuffer(BG);
-            this.glow = f.buffers().getBuffer(GLOW);
         }
 
         void begin(PoseStack ps, Live l, Holo.Theme th) {
@@ -439,10 +443,10 @@ public final class HoloClientModule implements ClientModule {
         }
 
         @Override
-        public void rect(float x0, float y0, float x1, float y1, float z, int argb) { quad(bg, x0, y0, x1, y1, z, argb); }
+        public void rect(float x0, float y0, float x1, float y1, float z, int argb) { quad(bg(), x0, y0, x1, y1, z, argb); }
 
         @Override
-        public void glow(float x0, float y0, float x1, float y1, float z, int argb) { quad(glow, x0, y0, x1, y1, z, argb); }
+        public void glow(float x0, float y0, float x1, float y1, float z, int argb) { quad(glowBuf(), x0, y0, x1, y1, z, argb); }
 
         private void quad(VertexConsumer vc, float x0, float y0, float x1, float y1, float z, int argb) {
             if ((argb >>> 24) == 0) return;
@@ -458,8 +462,8 @@ public final class HoloClientModule implements ClientModule {
             float h = s / 2, x0 = cx - h, x1 = cx + h, y0 = cy - h, y1 = cy + h, z0 = cz - h, z1 = cz + h;
             int a = argb >>> 24, rgb = argb & 0xFFFFFF;
             int top = (a << 24) | Paint.mul(rgb, 0.85f), side = (a << 24) | Paint.mul(rgb, 0.62f), bot = (a << 24) | Paint.mul(rgb, 0.45f);
-            quad(glow, x0, y0, x1, y1, z1, argb);                                 // лицо (к зрителю)
-            VertexConsumer g = glow;
+            quad(glowBuf(), x0, y0, x1, y1, z1, argb);                            // лицо (к зрителю)
+            VertexConsumer g = glowBuf();
             g.addVertex(m, x0, y0, z0).setColor(top); g.addVertex(m, x0, y0, z1).setColor(top);   // верх (y вниз — y0)
             g.addVertex(m, x1, y0, z1).setColor(top); g.addVertex(m, x1, y0, z0).setColor(top);
             g.addVertex(m, x0, y1, z0).setColor(bot); g.addVertex(m, x1, y1, z0).setColor(bot);

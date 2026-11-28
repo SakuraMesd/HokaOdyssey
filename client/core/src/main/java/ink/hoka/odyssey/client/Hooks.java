@@ -348,7 +348,14 @@ public final class Hooks {
                 return s;
             }
         };
-        for (var o : List.copyOf(WORLD)) safe(o.owner(), () -> o.hook().render(frame));
+        for (var o : List.copyOf(WORLD)) {
+            // 0.97: модуль упал, не сняв сдвиг матрицы, — вернуть как было (иначе «Pose stack not empty» роняет игру)
+            var ps = frame.pose();
+            var top = ps.last();
+            safe(o.owner(), () -> o.hook().render(frame));
+            int guard = 64;
+            while (ps.last() != top && !ps.isEmpty() && guard-- > 0) ps.popPose();
+        }
         if (ctx.consumers() instanceof net.minecraft.client.renderer.MultiBufferSource.BufferSource bs) bs.endBatch();
     }
 
